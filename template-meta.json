@@ -1,0 +1,7 @@
+{
+  "name": "Castopod",
+  "short_name": "Castopod Server",
+  "description": "Open-source podcast hosting with RSS feeds, a website and listener stats",
+  "category": "CMS",
+  "image": "https://raw.githubusercontent.com/two-workspaces/castopod-server/main/icon.svg"
+}

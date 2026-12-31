@@ -1,0 +1,16 @@
+# Castopod's listener statistics read X-Forwarded-For as if it held one address. Railway sends
+# "visitor, edge node", which its country lookup and block list can't use.
+request_header X-Forwarded-For {client_ip}
+
+# No line per request in the deploy logs: they would hold every listener's address and the
+# private links of premium feeds. Railway keeps its own list under HTTP Logs. Castopod's and
+# PHP's errors still show.
+log_skip
+
+# Railway's health check is plain http; Castopod would answer it with a redirect to https.
+@railwayhealth path /health
+request_header @railwayhealth X-Forwarded-Proto https
+
+# Uploaded files are only ever sent as they are.
+@mediaphp path_regexp (?i)^/media/.*\.(php\d?|phtml|phar)(?:/|$)
+respond @mediaphp 403

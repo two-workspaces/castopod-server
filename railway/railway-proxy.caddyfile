@@ -1,0 +1,8 @@
+servers {
+	# Railway's edge reaches the container from 100.64.0.0/10 and puts the visitor's address in
+	# X-Real-IP, replacing whatever the visitor sent. Castopod's sign-in limit counts attempts
+	# per address, so without this every visitor would share one.
+	trusted_proxies static 100.64.0.0/10
+	trusted_proxies_strict
+	client_ip_headers X-Real-IP
+}

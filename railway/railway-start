@@ -1,0 +1,281 @@
+#!/bin/bash
+# Railway entrypoint for Castopod. It checks the variables, the volume and the database, then
+# installs (or migrates) the database and creates the owner before the site opens, and starts
+# FrankenPHP and the scheduler (federation, video clips, imports, statistics). Anything that
+# would crash-loop shows a page saying what to fix instead, and the deploy stays up.
+set -uo pipefail
+log() { echo "railway: $*"; }
+esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+
+placeholder=
+stop_placeholder() {
+	if [ -n "$placeholder" ]; then
+		kill "$placeholder" 2>/dev/null
+		wait "$placeholder" 2>/dev/null
+		placeholder=
+		sleep 1 # the port must be free before the next server binds it
+	fi
+}
+notice() { stop_placeholder; exec railway-notice "$@"; }
+# A page that reloads itself while this script works. It answers the health check with 503, so
+# a deploy only counts as healthy once Castopod (or a final notice) answers.
+placeholder() {
+	stop_placeholder
+	NOTICE_WAITING=1 NOTICE_FOOTER="This page reloads itself." railway-notice "$1" "$2<script>setTimeout(()=>location.reload(),10000)</script>" >/dev/null &
+	placeholder=$!
+}
+trap 'stop_placeholder; log "stopped"; exit 0' TERM INT
+
+app=/var/www/html
+data=/data
+lib=/usr/local/share/railway
+if [ "$(id -u)" = 0 ]; then
+	as_app() { exec setpriv --reuid=www-data --regid=www-data --init-groups env HOME=/tmp "$@"; }
+else
+	as_app() { exec "$@"; }
+fi
+
+case "${PORT:-}" in
+'' | *[!0-9]*) export PORT=8080 ;;
+esac
+
+mem=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
+[ "$mem" = max ] && mem=$((8 << 30))
+mb=$((mem / 1048576))
+if [ "$mb" -lt "${CP_MEMORY_FLOOR_MB:-400}" ]; then
+	notice "Castopod needs more memory" "This service may use $mb MB, and Castopod needs at least ${CP_MEMORY_FLOOR_MB:-400} MB. Raise the service's memory limit to 0.5 GB or more (Settings, Resource limits) and redeploy."
+fi
+
+if [ -n "${RAILWAY_ENVIRONMENT:-}" ] && [ "${VOLUME_CHECK:-true}" != false ] \
+	&& ! awk -v d="$data" '$2 == d { found = 1 } END { exit !found }' /proc/self/mounts; then
+	notice "Attach a volume at $data" "Castopod keeps your audio files, covers and sessions in <code>$data</code>, and this service has no volume there, so they would be lost at the next redeploy. Right-click the service on the Railway canvas, choose <b>Attach volume</b>, set the mount path to <code>$data</code>, and redeploy. (<code>VOLUME_CHECK=false</code> skips this check.)"
+fi
+
+# Every link, feed and federated address comes from CP_BASEURL.
+export CP_BASEURL=${CP_BASEURL:-}
+CP_BASEURL=${CP_BASEURL%/}
+if ! [[ $CP_BASEURL =~ ^https://[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$ ]] && [ "${CP_DISABLE_HTTPS:-}" != 1 ]; then
+	notice "Fix CP_BASEURL" "The service variable <b>CP_BASEURL</b> (<code>$(esc "$CP_BASEURL")</code>) must be the site's public HTTPS address, like <code>https://podcast.example.com</code>, without a path. The template sets it to <code>https://\${{RAILWAY_PUBLIC_DOMAIN}}</code>; for a custom domain, enter that domain instead. Set it and redeploy."
+fi
+if [ "$(printf '%s' "${CP_ANALYTICS_SALT:-}" | wc -c)" -lt 32 ]; then
+	notice "Set CP_ANALYTICS_SALT" "The service variable <b>CP_ANALYTICS_SALT</b> is empty or shorter than 32 characters. Castopod uses it to count listeners without storing their addresses. Set a long random text and redeploy. If this site already has listeners, put the old value back."
+fi
+for v in CP_DATABASE_HOSTNAME CP_DATABASE_NAME CP_DATABASE_USERNAME CP_DATABASE_PASSWORD; do
+	if [ -z "${!v:-}" ]; then
+		notice "Connect the database" "The service variable <b>$v</b> is empty. The template wires the <code>CP_DATABASE_*</code> variables to its MariaDB service (<code>\${{MariaDB.MARIADB_PASSWORD}}</code> and so on). Set them back and redeploy."
+	fi
+done
+if [ -n "${CP_REDIS_HOST:-}" ] && [ -z "${CP_REDIS_PASSWORD:-}" ]; then
+	notice "Set CP_REDIS_PASSWORD" "The service variable <b>CP_REDIS_PASSWORD</b> is empty. The template wires it to its Redis service (<code>\${{Redis.REDIS_PASSWORD}}</code>). Set it back and redeploy, or delete <code>CP_REDIS_HOST</code> to cache in files."
+fi
+if ! [[ ${CP_DATABASE_PREFIX:=cp_} =~ ^[A-Za-z0-9_]+$ ]]; then
+	notice "Fix CP_DATABASE_PREFIX" "The service variable <b>CP_DATABASE_PREFIX</b> may only hold letters, digits and underscores. Delete it to use <code>cp_</code> and redeploy."
+fi
+export CP_DATABASE_PREFIX
+for v in CP_ADMIN_GATEWAY CP_AUTH_GATEWAY; do
+	if [ -n "${!v:-}" ] && ! [[ ${!v} =~ ^[A-Za-z0-9_-]+$ ]]; then
+		notice "Fix $v" "The service variable <b>$v</b> is the last part of an address, like <code>cp-admin</code>: letters, digits, <code>-</code> and <code>_</code> only. Change or delete it and redeploy."
+	fi
+done
+case "${CP_MEDIA_FILE_MANAGER:-}" in
+s3)
+	for v in CP_MEDIA_S3_ENDPOINT CP_MEDIA_S3_REGION CP_MEDIA_S3_BUCKET CP_MEDIA_S3_KEY CP_MEDIA_S3_SECRET; do
+		if [ -z "${!v:-}" ]; then
+			notice "Finish the S3 settings" "<b>CP_MEDIA_FILE_MANAGER</b> is <code>s3</code>, but <b>$v</b> is empty. Set the endpoint, region, bucket, key and secret of your bucket, or delete CP_MEDIA_FILE_MANAGER to keep files on the volume, and redeploy."
+		fi
+	done
+	;;
+'' | fs) ;;
+*) notice "Fix CP_MEDIA_FILE_MANAGER" "The service variable <b>CP_MEDIA_FILE_MANAGER</b> can be <code>s3</code>, or empty to keep files on the volume. Change it and redeploy." ;;
+esac
+if [ -n "${CP_EMAIL_SMTP_HOST:-}" ]; then
+	for v in CP_EMAIL_SMTP_USERNAME CP_EMAIL_SMTP_PASSWORD CP_EMAIL_FROM; do
+		if [ -z "${!v:-}" ]; then
+			notice "Finish the email settings" "<b>CP_EMAIL_SMTP_HOST</b> is set, but <b>$v</b> is empty. Set it, or delete CP_EMAIL_SMTP_HOST to run without email, and redeploy."
+		fi
+	done
+	case "${CP_EMAIL_SMTP_CRYPTO:-tls}" in
+	tls | ssl) ;;
+	*) notice "Fix CP_EMAIL_SMTP_CRYPTO" "The service variable <b>CP_EMAIL_SMTP_CRYPTO</b> can be <code>tls</code> (port 587) or <code>ssl</code> (port 465). Change it and redeploy." ;;
+	esac
+fi
+for v in PHP_MEMORY_LIMIT PHP_UPLOAD_MAX_FILE_SIZE PHP_POST_MAX_SIZE; do
+	if ! [[ ${!v:-512M} =~ ^[1-9][0-9]*[MG]$ ]]; then
+		notice "Fix $v" "The service variable <b>$v</b> (<code>$(esc "${!v}")</code>) must be a size like <code>512M</code> or <code>1G</code>. Change or delete it and redeploy."
+	fi
+done
+
+# The volume: media files and sessions. The image's copies fill in missing folders.
+mkdir -p "$data/media" "$data/session" "$data/.railway"
+cp -Rn /usr/local/share/castopod/media/. "$data/media/" 2>/dev/null
+cp -Rn /usr/local/share/castopod/session/. "$data/session/" 2>/dev/null
+if [ "$(id -u)" = 0 ]; then
+	find "$data/media" "$data/session" \( ! -user www-data -o ! -group www-data \) -exec chown -h www-data:www-data {} +
+fi
+chmod 700 "$data/session" "$data/.railway"
+find "$data/session" -type f -name 'ci_session*' -mmin +2880 -delete
+
+for i in $(seq 100000); do
+	out=$(php "$lib/db.php" check 2>&1)
+	rc=$?
+	[ $rc = 0 ] && break
+	if [ $rc = 2 ]; then
+		notice "The database refused the credentials" "MariaDB at <code>$(esc "$CP_DATABASE_HOSTNAME")</code> answered: <code>$(esc "$out")</code>. Check <b>CP_DATABASE_USERNAME</b>, <b>CP_DATABASE_PASSWORD</b> and <b>CP_DATABASE_NAME</b> against the MariaDB service's variables (the template wires them as <code>\${{MariaDB.MARIADB_PASSWORD}}</code> and so on), then redeploy."
+	fi
+	if [ "$i" = 1 ] || [ $((i % 20)) = 0 ]; then log "waiting for the database at $CP_DATABASE_HOSTNAME: $out"; fi
+	if [ -z "$placeholder" ] && [ "$i" -ge 2 ]; then
+		placeholder "Waiting for the database" "Castopod is waiting for MariaDB at <code>$(esc "$CP_DATABASE_HOSTNAME")</code> (<code>$(esc "$out")</code>). On a first deploy this takes a minute; if it lasts, check that the MariaDB service is running."
+	fi
+	if [ "$i" -lt 60 ]; then sleep 3 & else sleep 30 & fi
+	wait $!
+done
+read -r state marked <<<"$out"
+
+# Redis only holds cached pages. It gets a minute to come up; without it Castopod starts with
+# its cache in files, until the next deploy.
+if [ -n "${CP_REDIS_HOST:-}" ]; then
+	for i in $(seq 20); do
+		out=$(php -r '
+			try {
+				$r = new Redis();
+				$r->connect(getenv("CP_REDIS_HOST"), (int) (getenv("CP_REDIS_PORT") ?: 6379), 2);
+			} catch (Throwable $e) { echo $e->getMessage(); exit(3); }
+			try {
+				$r->auth(getenv("CP_REDIS_PASSWORD"));
+				$r->ping();
+			} catch (Throwable $e) { echo $e->getMessage(); exit(preg_match("/WRONGPASS|NOAUTH|AUTH/", $e->getMessage()) ? 2 : 3); }' 2>/dev/null)
+		rc=$?
+		[ $rc = 0 ] && break
+		if [ $rc = 2 ]; then
+			notice "Redis refused the password" "Redis at <code>$(esc "$CP_REDIS_HOST")</code> answered: <code>$(esc "$out")</code>. Set <b>CP_REDIS_PASSWORD</b> to the Redis service's password (the template wires it as <code>\${{Redis.REDIS_PASSWORD}}</code>) and redeploy."
+		fi
+		if [ "$i" = 1 ]; then log "waiting for Redis at $CP_REDIS_HOST: $out"; fi
+		if [ -z "$placeholder" ]; then placeholder "Waiting for Redis" "Castopod is waiting for Redis at <code>$(esc "$CP_REDIS_HOST")</code>."; fi
+		sleep 3 &
+		wait $!
+	done
+	if [ $rc != 0 ]; then
+		log "Redis at $CP_REDIS_HOST does not answer: caching in files until the next deploy"
+		unset CP_REDIS_HOST
+	fi
+fi
+
+if ! out=$(as_app php "$lib/env.php" "$app/.env" 2>&1); then
+	notice "A variable can't be used" "Castopod's settings file could not be written: $(esc "$out"). Change that variable and redeploy."
+fi
+
+# An install begun here that never finished (a redeploy cut it short). The migrations can't
+# carry on from a half-made database, so its tables are dropped and it starts over. db.php
+# drops nothing from a database with users or podcasts, and one that was not begun here is
+# left alone.
+if [ "$state" = unfinished ]; then
+	if [ "$marked" != marked ] && [ "${CP_RESET_UNFINISHED_INSTALL:-}" != true ]; then
+		notice "The database holds an unfinished install" "The database <code>$(esc "$CP_DATABASE_NAME")</code> has tables in it but no Castopod owner, and this service did not begin an install there, so it was left as it is. If nothing in it is needed, set <b>CP_RESET_UNFINISHED_INSTALL</b> to <code>true</code> and redeploy: every table in that database is deleted and Castopod installs again. Remove the variable afterwards."
+	fi
+	if ! dropped=$(php "$lib/db.php" reset 2>&1); then
+		notice "The unfinished install was not cleared" "The database <code>$(esc "$CP_DATABASE_NAME")</code> holds an install that never finished, but it was not cleared: $(esc "$dropped"). If none of it is needed, empty the database yourself and redeploy."
+	fi
+	log "an earlier install did not finish: dropped its $dropped tables to start over"
+	state=empty
+fi
+
+ADMIN_USERNAME=${ADMIN_USERNAME:-} ADMIN_EMAIL=${ADMIN_EMAIL:-} ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+export ADMIN_USERNAME ADMIN_EMAIL ADMIN_PASSWORD
+seen=$(cat "$data/.railway/admin-password" 2>/dev/null)
+new=$(printf 'castopod:%s:%s' "$CP_ANALYTICS_SALT" "$ADMIN_PASSWORD" | sha256sum | cut -c1-64)
+if [ "$state" = empty ] || { [ -n "$seen" ] && [ "$seen" != "$new" ] && [ -n "$ADMIN_PASSWORD" ]; }; then
+	if [ "$(printf '%s' "$ADMIN_PASSWORD" | wc -m)" -lt 12 ] || [ "$(printf '%s' "$ADMIN_PASSWORD" | wc -c)" -gt 72 ]; then
+		notice "Set ADMIN_PASSWORD" "The service variable <b>ADMIN_PASSWORD</b> must have 12 to 72 characters. It is the password of the owner's account. Set one (the template generates it) and redeploy."
+	fi
+fi
+if [ "$state" = empty ]; then
+	if ! [[ $ADMIN_USERNAME =~ ^[A-Za-z0-9.]{3,30}$ ]]; then
+		notice "Fix ADMIN_USERNAME" "The service variable <b>ADMIN_USERNAME</b> (<code>$(esc "$ADMIN_USERNAME")</code>) must have 3 to 30 letters, digits or dots. Set it and redeploy."
+	fi
+	if ! php -r 'exit(filter_var(getenv("ADMIN_EMAIL"), FILTER_VALIDATE_EMAIL) ? 0 : 1);'; then
+		notice "Fix ADMIN_EMAIL" "The service variable <b>ADMIN_EMAIL</b> (<code>$(esc "$ADMIN_EMAIL")</code>) must be an email address: the owner signs in with it. Set it and redeploy."
+	fi
+	if ! out=$(php "$lib/db.php" begin 2>&1); then
+		notice "The database could not be written to" "MariaDB answered: <code>$(esc "$out")</code>. The database user needs all rights on <code>$(esc "$CP_DATABASE_NAME")</code>. Fix that and redeploy."
+	fi
+	marked=marked
+	log "first boot: installing Castopod into an empty database"
+	placeholder "Installing Castopod" "Castopod is creating its database. On a first deploy this takes a minute."
+elif [ -n "$seen" ] && [ "$seen" != "$new" ] && [ -n "$ADMIN_PASSWORD" ]; then
+	export RAILWAY_RESET_PASSWORD=1
+fi
+if [ -z "$placeholder" ]; then
+	placeholder "Starting Castopod" "Castopod is checking its database after a deploy. This takes a few seconds, or a minute after an update."
+fi
+
+step_log=/tmp/railway-step.log
+# In the background, so that SIGTERM is handled at once instead of after the step.
+spark() {
+	(cd "$app" && as_app php spark --no-header "$@") >"$step_log" 2>&1 &
+	wait $!
+	rc=$?
+	# spark prints an error and can still exit 0.
+	if [ $rc = 0 ] && grep -qE 'Exception|^\[[A-Za-z\\]+\]|CRITICAL' "$step_log"; then rc=1; fi
+	return $rc
+}
+failed() {
+	cat "$step_log"
+	notice "$1" "Castopod stopped with: <code>$(esc "$(grep -v '^\s*$' "$step_log" | head -n 2 | cut -c1-500)")</code>. The deploy logs have the details. Fix the cause and redeploy."
+}
+if [ "$state" = empty ]; then
+	spark install:init-database || failed "Castopod could not be installed"
+else
+	spark castopod:database-update || failed "The database could not be updated"
+fi
+spark railway:prepare || failed "Castopod could not be prepared"
+grep -v '^\s*$' "$step_log" | sed 's/^/railway: /'
+if [ "$marked" = marked ] && ! out=$(php "$lib/db.php" finish 2>&1); then
+	notice "Castopod could not be installed" "The database refused the last step: <code>$(esc "$out")</code>. Redeploy the service."
+fi
+[ -n "$ADMIN_PASSWORD" ] && printf '%s\n' "$new" >"$data/.railway/admin-password"
+# Cached pages from before the deploy can point at files a new version no longer has.
+spark cache:clear || log "the cache could not be cleared: $(grep -v '^\s*$' "$step_log" | head -n 2)"
+unset ADMIN_USERNAME ADMIN_EMAIL ADMIN_PASSWORD RAILWAY_RESET_PASSWORD
+
+# FrankenPHP starts two PHP threads for every CPU of the host, and Railway's hosts have dozens.
+# The count follows the service's memory instead. Audio is sent without a PHP thread.
+threads=$(((mb - 200) / 50))
+threads=${CP_PHP_THREADS:-$((threads < 4 ? 4 : threads > 32 ? 32 : threads))}
+[ "$threads" -lt 4 ] && threads=4
+export FRANKENPHP_CONFIG="num_threads 4
+max_threads $threads"
+if [ "$mb" -lt 900 ] && [ "${PHP_MEMORY_LIMIT:-512M}" = 512M ]; then export PHP_MEMORY_LIMIT=256M; fi
+# Caddy's own memory, separate from PHP's: Go would otherwise size it by the host.
+export GOMEMLIMIT=${GOMEMLIMIT:-$((mb / 4 > 512 ? 512 : mb / 4))MiB}
+export CADDY_HTTP_PORT=$PORT HEALTHCHECK_PATH=/health
+
+if [[ ${CP_MEMORY_LOG:-} =~ ^[1-9][0-9]*$ ]]; then
+	(while sleep "$CP_MEMORY_LOG"; do
+		echo "memory: anon=$(($(awk '$1 == "anon" { print $2 }' /sys/fs/cgroup/memory.stat) >> 20))MB" \
+			"shmem=$(($(awk '$1 == "shmem" { print $2 }' /sys/fs/cgroup/memory.stat) >> 20))MB" \
+			"peak=$(($(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) >> 20))MB max=$mb MB" \
+			"$(grep -E '^(high|max|oom_kill) ' /sys/fs/cgroup/memory.events | tr ' \n' '= ')"
+	done) &
+fi
+
+stop_placeholder
+echo '* * * * * /usr/local/bin/php /var/www/html/spark tasks:run >/dev/null' >/tmp/crontab
+(cd "$app" && as_app frankenphp run --config /etc/frankenphp/Caddyfile --adapter caddyfile) &
+web=$!
+(cd "$app" && as_app supercronic -quiet /tmp/crontab) &
+cron=$!
+log "Castopod is up at $CP_BASEURL with up to $threads PHP threads"
+stop() {
+	trap - TERM INT
+	kill -TERM "$web" "$cron" 2>/dev/null
+	wait "$web" "$cron"
+	log "stopped"
+	exit 0
+}
+trap stop TERM INT
+# If either stops by itself the container ends, and Railway starts it again.
+wait -n "$web" "$cron"
+log "the web server or the scheduler stopped (exit $?)"
+kill -TERM "$web" "$cron" 2>/dev/null
+wait
+exit 1

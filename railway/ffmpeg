@@ -1,0 +1,24 @@
+#!/bin/bash
+# Castopod's video clips combine seven inputs into 1080p, and ffmpeg sizes itself by the CPUs of
+# the host: about 900 MB for one clip. With one thread and a shorter look-ahead it is about
+# 630 MB. A smaller service would hang for minutes, website included, so
+# there the clip fails at once and says why. CP_FFMPEG_THREADS changes the number of threads.
+if [ $# -lt 2 ]; then exec /usr/bin/ffmpeg "$@"; fi
+max=$(cat /sys/fs/cgroup/memory.max 2>/dev/null)
+[[ $max =~ ^[0-9]+$ ]] || max=8000000000
+mb=$((max >> 20))
+n=${CP_FFMPEG_THREADS:-$((mb < 1900 ? 1 : 2))}
+out=(-threads "$n")
+if [[ " $* " == *" libx264 "* ]]; then
+	if [ "$mb" -lt 900 ]; then
+		echo "Video clips need 1 GB of memory, and this service has $mb MB. Raise its memory limit in Railway and create the clip again." >&2
+		exit 1
+	fi
+	out+=(-x264-params rc-lookahead=10:ref=2)
+fi
+args=()
+for a in "${@:1:$#-1}"; do
+	[ "$a" = -i ] && args+=(-threads 1)
+	args+=("$a")
+done
+exec nice -n 10 /usr/bin/ffmpeg -nostdin -filter_threads "$n" -filter_complex_threads "$n" "${args[@]}" "${out[@]}" "${@: -1}"

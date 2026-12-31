@@ -1,0 +1,244 @@
+{
+  "buckets": {},
+  "services": {
+    "2e776b87-0967-4105-a036-b4ed7ce770bf": {
+      "icon": "https://raw.githubusercontent.com/two-workspaces/castopod-server/main/icon.svg",
+      "name": "Castopod",
+      "build": {
+        "dockerfilePath": "Dockerfile"
+      },
+      "source": {
+        "repo": "https://github.com/two-workspaces/castopod-server",
+        "rootDirectory": null
+      },
+      "deploy": {
+        "startCommand": null,
+        "healthcheckPath": "/health",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "requiredMountPath": "/data"
+      },
+      "volumeMounts": {
+        "4c096da0-c4ae-432a-ad33-1eb5ed15d23b": {
+          "mountPath": "/data"
+        }
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:8080": {
+            "port": 8080
+          }
+        },
+        "tcpProxies": {}
+      },
+      "variables": {
+        "PORT": {
+          "defaultValue": "8080",
+          "description": "Port the web server listens on; leave it at 8080.",
+          "isOptional": false
+        },
+        "CP_BASEURL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "description": "Public HTTPS address, without a trailing slash. It is part of every feed, so set your custom domain before you publish one.",
+          "isOptional": false
+        },
+        "CP_ANALYTICS_SALT": {
+          "defaultValue": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated text that keeps listener counts anonymous. Keep a copy and never change it.",
+          "isOptional": false
+        },
+        "ADMIN_USERNAME": {
+          "defaultValue": "admin",
+          "description": "User name of the owner: 3 to 30 letters, digits or dots. Used on the first boot.",
+          "isOptional": false
+        },
+        "ADMIN_EMAIL": {
+          "defaultValue": "admin@example.com",
+          "description": "You sign in with this address. Set your own before the first deploy, or change it in Castopod later.",
+          "isOptional": false
+        },
+        "ADMIN_PASSWORD": {
+          "defaultValue": "${{secret(24, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Password of the owner. Change it here later to reset a forgotten one.",
+          "isOptional": false
+        },
+        "CP_DATABASE_HOSTNAME": {
+          "defaultValue": "${{MariaDB.RAILWAY_PRIVATE_DOMAIN}}",
+          "description": "MariaDB host on the private network; leave as is.",
+          "isOptional": false
+        },
+        "CP_DATABASE_NAME": {
+          "defaultValue": "${{MariaDB.MARIADB_DATABASE}}",
+          "description": "Database name, wired to the bundled MariaDB; leave as is.",
+          "isOptional": false
+        },
+        "CP_DATABASE_USERNAME": {
+          "defaultValue": "${{MariaDB.MARIADB_USER}}",
+          "description": "Database user, wired to the bundled MariaDB; leave as is.",
+          "isOptional": false
+        },
+        "CP_DATABASE_PASSWORD": {
+          "defaultValue": "${{MariaDB.MARIADB_PASSWORD}}",
+          "description": "Database password, wired to the bundled MariaDB; leave as is.",
+          "isOptional": false
+        },
+        "CP_REDIS_HOST": {
+          "defaultValue": "${{Redis.RAILWAY_PRIVATE_DOMAIN}}",
+          "description": "Redis host on the private network; leave as is.",
+          "isOptional": false
+        },
+        "CP_REDIS_PASSWORD": {
+          "defaultValue": "${{Redis.REDIS_PASSWORD}}",
+          "description": "Redis password, wired to the bundled Redis; leave as is.",
+          "isOptional": false
+        },
+        "CP_EMAIL_SMTP_HOST": {
+          "defaultValue": "",
+          "description": "SMTP server for password resets and invitations. Railway allows outbound SMTP on the Pro plan only.",
+          "isOptional": true
+        },
+        "CP_EMAIL_SMTP_PORT": {
+          "defaultValue": "",
+          "description": "SMTP port. 587 when empty.",
+          "isOptional": true
+        },
+        "CP_EMAIL_SMTP_USERNAME": {
+          "defaultValue": "",
+          "description": "SMTP user name.",
+          "isOptional": true
+        },
+        "CP_EMAIL_SMTP_PASSWORD": {
+          "defaultValue": "",
+          "description": "SMTP password.",
+          "isOptional": true
+        },
+        "CP_EMAIL_FROM": {
+          "defaultValue": "",
+          "description": "Sender address of the emails.",
+          "isOptional": true
+        },
+        "CP_MEDIA_FILE_MANAGER": {
+          "defaultValue": "",
+          "description": "Set to s3 to keep media files in a bucket instead of on the volume. Decide before the first upload.",
+          "isOptional": true
+        },
+        "CP_MEDIA_S3_ENDPOINT": {
+          "defaultValue": "",
+          "description": "Address of the S3 service, like https://s3.eu-west-1.amazonaws.com.",
+          "isOptional": true
+        },
+        "CP_MEDIA_S3_REGION": {
+          "defaultValue": "",
+          "description": "Region of the bucket.",
+          "isOptional": true
+        },
+        "CP_MEDIA_S3_BUCKET": {
+          "defaultValue": "",
+          "description": "Name of the bucket.",
+          "isOptional": true
+        },
+        "CP_MEDIA_S3_KEY": {
+          "defaultValue": "",
+          "description": "Access key ID for the bucket.",
+          "isOptional": true
+        },
+        "CP_MEDIA_S3_SECRET": {
+          "defaultValue": "",
+          "description": "Secret access key for the bucket.",
+          "isOptional": true
+        },
+        "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": {
+          "defaultValue": "600",
+          "description": "Time for the first boot to install the database.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "30",
+          "description": "Time for uploads in progress to finish before a redeploy stops them.",
+          "isOptional": false
+        }
+      }
+    },
+    "874ef56d-2ed9-42d7-9364-8c8a46eb6d91": {
+      "icon": "https://raw.githubusercontent.com/docker-library/docs/master/mariadb/logo.png",
+      "name": "MariaDB",
+      "build": {},
+      "source": {
+        "image": "mariadb:11.4.14"
+      },
+      "deploy": {
+        "startCommand": "/bin/sh -c 'd=/var/lib/mysql; if [ -e $d/.initializing ] && [ ! -e $d/data/.init-done ]; then echo \"clearing a first start that was cut short\"; rm -rf $d/data; fi; if [ ! -d $d/data/mysql ]; then touch $d/.initializing; echo \"touch $d/data/.init-done\" >/docker-entrypoint-initdb.d/zz-done.sh; fi; m=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); case \"$m\" in \"\"|max) m=8000000000;; esac; bp=$((m / 1048576 / 8)); [ $bp -gt 128 ] && bp=128; [ $bp -lt 48 ] && bp=48; exec docker-entrypoint.sh mariadbd --datadir=$d/data --performance-schema=OFF --skip-name-resolve --innodb-buffer-pool-size=${bp}M --innodb-log-buffer-size=8M --max-connections=80 --key-buffer-size=8M --table-open-cache=400 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci'",
+        "healthcheckPath": null,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "requiredMountPath": "/var/lib/mysql"
+      },
+      "volumeMounts": {
+        "0594a3ba-e2e5-4088-b762-9cd6d61d9808": {
+          "mountPath": "/var/lib/mysql"
+        }
+      },
+      "networking": {
+        "serviceDomains": {},
+        "tcpProxies": {}
+      },
+      "variables": {
+        "MARIADB_DATABASE": {
+          "defaultValue": "castopod",
+          "description": "Database name.",
+          "isOptional": false
+        },
+        "MARIADB_USER": {
+          "defaultValue": "castopod",
+          "description": "Database user for Castopod.",
+          "isOptional": false
+        },
+        "MARIADB_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated database password, set when the volume is empty.",
+          "isOptional": false
+        },
+        "MARIADB_ROOT_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated database administrator password.",
+          "isOptional": false
+        },
+        "MALLOC_ARENA_MAX": {
+          "defaultValue": "2",
+          "description": "Fewer allocator arenas keep MariaDB's memory low.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "60",
+          "description": "Time for MariaDB to shut down cleanly on redeploy.",
+          "isOptional": false
+        }
+      }
+    },
+    "31508dc6-95c2-4cc9-9a30-d3671e2b69d6": {
+      "icon": "https://devicons.railway.com/i/redis.svg",
+      "name": "Redis",
+      "build": {},
+      "deploy": {
+        "startCommand": "/bin/sh -c 'exec docker-entrypoint.sh redis-server --requirepass \"$REDIS_PASSWORD\" --save \"\" --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru'",
+        "healthcheckPath": null,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10
+      },
+      "source": {
+        "image": "redis:8.12.2-alpine"
+      },
+      "variables": {
+        "REDIS_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Password, generated.",
+          "isOptional": false
+        }
+      },
+      "networking": {
+        "serviceDomains": {},
+        "tcpProxies": {}
+      }
+    }
+  }
+}
