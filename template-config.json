@@ -119,7 +119,12 @@
         },
         "CP_MEDIA_FILE_MANAGER": {
           "defaultValue": "",
-          "description": "Set to s3 to keep media files in a bucket instead of on the volume. Decide before the first upload.",
+          "description": "Set to s3 to keep media files in a public bucket instead of on the volume. Decide before the first upload.",
+          "isOptional": true
+        },
+        "CP_MEDIA_BASEURL": {
+          "defaultValue": "",
+          "description": "With s3 only: the bucket's public address, where listeners load the files from.",
           "isOptional": true
         },
         "CP_MEDIA_S3_ENDPOINT": {

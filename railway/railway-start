@@ -79,9 +79,9 @@ for v in CP_ADMIN_GATEWAY CP_AUTH_GATEWAY; do
 done
 case "${CP_MEDIA_FILE_MANAGER:-}" in
 s3)
-	for v in CP_MEDIA_S3_ENDPOINT CP_MEDIA_S3_REGION CP_MEDIA_S3_BUCKET CP_MEDIA_S3_KEY CP_MEDIA_S3_SECRET; do
+	for v in CP_MEDIA_BASEURL CP_MEDIA_S3_ENDPOINT CP_MEDIA_S3_REGION CP_MEDIA_S3_BUCKET CP_MEDIA_S3_KEY CP_MEDIA_S3_SECRET; do
 		if [ -z "${!v:-}" ]; then
-			notice "Finish the S3 settings" "<b>CP_MEDIA_FILE_MANAGER</b> is <code>s3</code>, but <b>$v</b> is empty. Set the endpoint, region, bucket, key and secret of your bucket, or delete CP_MEDIA_FILE_MANAGER to keep files on the volume, and redeploy."
+			notice "Finish the S3 settings" "<b>CP_MEDIA_FILE_MANAGER</b> is <code>s3</code>, but <b>$v</b> is empty. Set the endpoint, region, bucket, key and secret, and the bucket's public address as CP_MEDIA_BASEURL, or delete CP_MEDIA_FILE_MANAGER to keep files on the volume, and redeploy."
 		fi
 	done
 	;;

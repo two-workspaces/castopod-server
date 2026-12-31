@@ -8,7 +8,7 @@
 
 - **Closed to strangers from the start.** The owner's account is created before the site opens, and Castopod's web installer is removed.
 - **Three services, wired together.** Castopod, MariaDB for shows and statistics, and Redis for cached pages. MariaDB and Redis stay on the private network.
-- **Episodes are kept.** Audio, covers and transcripts are stored on a volume, or in an S3 bucket if you set one, so they survive redeploys.
+- **Episodes are kept.** Audio, covers and transcripts are stored on a volume, or in a public S3 bucket if you set one, so they survive redeploys.
 - **Listeners are counted correctly.** Castopod gets each visitor's own address from Railway's proxy, for the statistics by country and the list of sign-ins. The addresses are not written to the deploy logs.
 - **A clear page instead of a crash loop.** If a variable is wrong or the database can't be reached, the site says what to fix and leaves your data alone.
 
@@ -38,7 +38,9 @@
 
 **Email.** Fill in the `CP_EMAIL_*` variables for sign-in links and invitations. Railway allows outbound SMTP on the Pro plan only.
 
-**S3 storage.** Set `CP_MEDIA_FILE_MANAGER` to `s3` and fill in the `CP_MEDIA_S3_*` variables before the first upload. Files already on the volume are not moved.
+**S3 storage.** Set `CP_MEDIA_FILE_MANAGER` to `s3`, fill in the `CP_MEDIA_S3_*` variables and set `CP_MEDIA_BASEURL` to the bucket's public address, all before the first upload. Listeners load the files straight from the bucket, so it must be publicly readable, such as one on Cloudflare R2 or Amazon S3. Railway's own buckets are private and don't work for this. Files already on the volume are not moved.
+
+**Memory and cost.** In our tests Castopod used about 120 MB and the three services together about 0.3 GB, roughly $3 a month at Railway's price of $10 per GB, plus storage, traffic and a little CPU. It also fits plans with 0.5 GB per service.
 
 **Backups.** Shows and statistics are in MariaDB, media files on the Castopod volume. Turn on Railway's volume backups for both, and keep a copy of `CP_ANALYTICS_SALT`.
 
