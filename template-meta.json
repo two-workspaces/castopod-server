@@ -3,5 +3,6 @@
   "short_name": "Castopod Server",
   "description": "Open-source podcast hosting with RSS feeds, a website and listener stats",
   "category": "CMS",
-  "image": "https://raw.githubusercontent.com/two-workspaces/castopod-server/main/icon.svg"
+  "image": "https://raw.githubusercontent.com/two-workspaces/castopod-server/main/icon.svg",
+  "id": "ebb9251c-a76b-4198-9106-02f1e1dad5a0"
 }

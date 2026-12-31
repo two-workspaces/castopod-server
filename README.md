@@ -9,7 +9,7 @@
 - **Closed to strangers from the start.** The owner's account is created before the site opens, and Castopod's web installer is removed.
 - **Three services, wired together.** Castopod, MariaDB for shows and statistics, and Redis for cached pages. MariaDB and Redis stay on the private network.
 - **Episodes are kept.** Audio, covers and transcripts are stored on a volume, or in an S3 bucket if you set one, so they survive redeploys.
-- **Listeners are counted correctly.** Castopod gets each visitor's own address from Railway's proxy, for the statistics and for its limit on sign-in attempts. The addresses are not written to the deploy logs.
+- **Listeners are counted correctly.** Castopod gets each visitor's own address from Railway's proxy, for the statistics by country and the list of sign-ins. The addresses are not written to the deploy logs.
 - **A clear page instead of a crash loop.** If a variable is wrong or the database can't be reached, the site says what to fix and leaves your data alone.
 
 ## Common Use Cases

@@ -247,7 +247,7 @@ max_threads $threads"
 if [ "$mb" -lt 900 ] && [ "${PHP_MEMORY_LIMIT:-512M}" = 512M ]; then export PHP_MEMORY_LIMIT=256M; fi
 # Caddy's own memory, separate from PHP's: Go would otherwise size it by the host.
 export GOMEMLIMIT=${GOMEMLIMIT:-$((mb / 4 > 512 ? 512 : mb / 4))MiB}
-export CADDY_HTTP_PORT=$PORT HEALTHCHECK_PATH=/health
+export CADDY_HTTP_PORT=$PORT HEALTHCHECK_PATH=/health XDG_DATA_HOME=/tmp
 
 if [[ ${CP_MEMORY_LOG:-} =~ ^[1-9][0-9]*$ ]]; then
 	(while sleep "$CP_MEMORY_LOG"; do
